@@ -49,7 +49,7 @@ pnpm --dir app tauri icon icons-src/build/app-1024.png   # 由 1024 px 图生成
 `--option` 写出：
 
 - `app/icons-src/build/app-1024.png`：1024 px 的应用图标，`tauri icon` 的输入；git 忽略，不提交。
-- `app/src-tauri/icons/tray/macos/<状态>.png`：macOS 模板图，44 × 44。
+- `app/src-tauri/icons/tray/macos/<状态>.png`：macOS 模板图，44 × 44，字形占中间的 36 × 36，四周留空。整张图在菜单栏里按 22 pt 高显示，字形就是 18 pt。
 - `app/src-tauri/icons/tray/<状态>.png`：Windows 彩色托盘图，32 × 32。
 - `app/public/icon.svg`：去掉透明边的应用图标，面板侧栏左上角与首次引导的页眉用（`AppShell.tsx`、`Onboarding.tsx`）。
 

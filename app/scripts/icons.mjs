@@ -41,9 +41,11 @@ const STATES = ["idle", "running", "paused", "problem"];
 const APP_SIZE = 1024;
 // The rounded square sits in the middle of the canvas; `public/icon.svg` is cropped to it.
 const PLATE_MARGIN = 100;
-// tray-icon 0.25.1 shows any macOS tray image 18 pt high, so 44 px is a little over 2x on a Retina
-// menu bar. Windows gets the 32 px of a 200% display; the system scales it down for 100%.
+// tray-icon 0.27.0 draws a macOS tray image one point per pixel, but at most 22 pt high. So 44 px come
+// out 22 pt high, which is 2x on a Retina menu bar, and the glyph keeps to the 18 pt in the middle.
+// Windows gets the 32 px of a 200% display; the system scales it down for 100%.
 const MAC_TRAY = 44;
+const MAC_GLYPH = 36;
 const WIN_TRAY = 32;
 
 // Tray glyphs are drawn on a 32 unit grid; the badge is centred on 24.5 on both axes.
@@ -119,10 +121,13 @@ function innerMarkup(svg) {
 /**
  * One tray icon: the glyph of `kind` ("mono" or "colour") with the badge of `state` in its
  * bottom-right corner. `ink` is the colour of a mono glyph and its badge: the template's black, or
- * white to show how the system tints it on a dark menu bar.
+ * white to show how the system tints it on a dark menu bar. `glyphSize` is how much of the `size` px
+ * the grid takes; a smaller one leaves a clear margin around it.
  */
-function traySvg(glyph, kind, state, size, ink = "#000") {
-  const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${GRID} ${GRID}" color="${ink}">`;
+function traySvg(glyph, kind, state, size, { ink = "#000", glyphSize = size } = {}) {
+  const span = (GRID * size) / glyphSize;
+  const start = (GRID - span) / 2;
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${start} ${start} ${span} ${span}" color="${ink}">`;
   const body = innerMarkup(glyph);
   if (state === "idle") return `${head}${body}</svg>`;
   const gap = kind === "mono" ? MONO_GAP : COLOUR_GAP;
@@ -134,8 +139,8 @@ function traySvg(glyph, kind, state, size, ink = "#000") {
   return `${head}<defs>${mask}</defs><g mask="url(#badge-gap)">${body}</g>${marks}</svg>`;
 }
 
-const trayImage = (option, kind, state, size, ink) =>
-  render(traySvg(kind === "mono" ? option.mono : option.colour, kind, state, size, ink), size);
+const trayImage = (option, kind, state, size, look) =>
+  render(traySvg(kind === "mono" ? option.mono : option.colour, kind, state, size, look), size);
 
 /**
  * The app icon without its margin, for the panel (the sidebar and the first-run header). The
@@ -210,7 +215,9 @@ function buildOption(letter, outRoot) {
   const option = loadOption(letter);
   const images = {
     app: render(option.app, APP_SIZE),
-    mac: Object.fromEntries(STATES.map((state) => [state, trayImage(option, "mono", state, MAC_TRAY)])),
+    mac: Object.fromEntries(
+      STATES.map((state) => [state, trayImage(option, "mono", state, MAC_TRAY, { glyphSize: MAC_GLYPH })]),
+    ),
     win: Object.fromEntries(STATES.map((state) => [state, trayImage(option, "colour", state, WIN_TRAY)])),
   };
   checkImages(letter, images);
@@ -328,9 +335,9 @@ function rowTray(option, top) {
     STATES.forEach((state, i) => {
       const x = panelX + 12 + i * cellWidth;
       parts.push(
-        picture(trayImage(option, "mono", state, MAC_TRAY, ink), x, panelY + 10, MAC_TRAY),
+        picture(trayImage(option, "mono", state, MAC_TRAY, { ink }), x, panelY + 10, MAC_TRAY),
         picture(trayImage(option, "colour", state, WIN_TRAY), x + 56, panelY + 16, WIN_TRAY),
-        picture(trayImage(option, "mono", state, 16, ink), x, panelY + 62, 48, true),
+        picture(trayImage(option, "mono", state, 16, { ink }), x, panelY + 62, 48, true),
         picture(trayImage(option, "colour", state, 16), x + 56, panelY + 62, 48, true),
         label(x, panelY + 124, state, { size: 12, fill: dark ? COLOURS.mutedOnDark : COLOURS.muted }),
       );
