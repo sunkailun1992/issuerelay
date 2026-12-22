@@ -183,10 +183,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         open,
         quit,
     });
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon(TrayState::Idle))
-        .icon_as_template(IconSet::CURRENT.is_template())
-        .tooltip("IssueRelay")
+    let tray = TrayIconBuilder::with_id(TRAY_ID);
+    let tray = if IconSet::CURRENT.is_template() {
+        tray.icon_templated(icon(TrayState::Idle))
+    } else {
+        tray.icon(icon(TrayState::Idle))
+    };
+    tray.tooltip("IssueRelay")
         .menu(&menu)
         // A menu bar item on macOS opens its menu on a left click; on Windows the left button
         // opens the panel and the right one the menu.
@@ -259,14 +262,16 @@ pub fn show_failed_start(app: &AppHandle) {
     });
 }
 
-/// Shows the icon of `state`. Setting an icon drops macOS's template flag (tray-icon 0.25.1 sets
-/// it to false), so the flag is set again each time.
+/// Shows the icon of `state`. A plain `set_icon` drops macOS's template flag (tray-icon 0.27.0 sets
+/// it to false), so a template is set as one each time.
 fn set_icon(tray: &TrayIcon, state: TrayState) {
-    logging::warn_failed(tray.set_icon(Some(icon(state))), "updating the tray icon");
-    logging::warn_failed(
-        tray.set_icon_as_template(IconSet::CURRENT.is_template()),
-        "updating the tray icon",
-    );
+    let icon = Some(icon(state));
+    let shown = if IconSet::CURRENT.is_template() {
+        tray.set_icon_templated(icon)
+    } else {
+        tray.set_icon(icon)
+    };
+    logging::warn_failed(shown, "updating the tray icon");
 }
 
 /// The texts `refresh` gives the menu items besides those of the view.
@@ -501,6 +506,24 @@ mod tests {
                         "{state:?} has no colour"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_macos_icons_leave_a_margin_around_the_glyph() {
+        // tray-icon 0.27.0 draws these 44 px images 22 pt high. The glyph is meant to be 18 pt, so
+        // it keeps to the middle 36 px (`MAC_GLYPH` in app/scripts/icons.mjs).
+        const MARGIN: usize = 4;
+        for state in STATES {
+            let image = icon_in(IconSet::MacTemplate, state);
+            let (width, height) = (image.width() as usize, image.height() as usize);
+            let (pixels, _) = image.rgba().as_chunks::<4>();
+            for (i, &[_, _, _, a]) in pixels.iter().enumerate() {
+                let (x, y) = (i % width, i / width);
+                let in_the_middle =
+                    (MARGIN..width - MARGIN).contains(&x) && (MARGIN..height - MARGIN).contains(&y);
+                assert!(in_the_middle || a == 0, "{state:?} has ink at {x}, {y}");
             }
         }
     }
