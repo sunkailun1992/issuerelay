@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use rmcp::{
     ServiceExt,
-    model::ClientConfig,
+    model::{ClientConfig, ProtocolVersion},
     transport::{
         StreamableHttpClientTransport,
         auth::{
@@ -156,6 +156,17 @@ impl CredentialStore for KeyringStore {
     }
 }
 
+/// What IssueRelay asks for in the `initialize` handshake: the last protocol version that has one.
+///
+/// rmcp asks for 2026-07-28 by default, a version without `initialize` and without sessions. A
+/// server that echoes it and still hands out a session id would be lost to us: since rmcp 3.14
+/// the client leaves the id out at that version, so connecting works and every later call fails.
+fn handshake_config() -> ClientConfig {
+    let mut config = ClientConfig::default();
+    config.protocol_version = ProtocolVersion::LATEST_WITH_INITIALIZE;
+    config
+}
+
 /// Runs an MCP handshake, giving up after `CONNECT_TIMEOUT`.
 async fn within_connect_timeout<T, E>(handshake: impl Future<Output = Result<T, E>>) -> Result<T>
 where
@@ -175,7 +186,7 @@ async fn connect_with(manager: AuthorizationManager, url: &str) -> Result<Linear
         AuthClient::new(reqwest::Client::default(), manager),
         StreamableHttpClientTransportConfig::with_uri(url),
     );
-    within_connect_timeout(ClientConfig::default().serve(transport)).await
+    within_connect_timeout(handshake_config().serve(transport)).await
 }
 
 /// Uses OAuth credentials saved by an earlier `login`; `None` when there are none.
@@ -200,7 +211,7 @@ pub async fn connect_api_key(url: &str, key: &str) -> Result<LinearClient> {
         reqwest::Client::default(),
         StreamableHttpClientTransportConfig::with_uri(url).auth_header(key.to_string()),
     );
-    within_connect_timeout(ClientConfig::default().serve(transport)).await
+    within_connect_timeout(handshake_config().serve(transport)).await
 }
 
 /// Browser OAuth with a loopback redirect on a random port. `open_url` shows or opens the URL.
@@ -784,6 +795,77 @@ mod tests {
         let message = format!("{error:#}");
         assert!(message.contains("https"), "{message}");
         assert!(!message.contains("test-key-not-real"), "{message}");
+    }
+
+    /// Reads one request from `stream`: its head in lower case, and its body.
+    async fn read_request(stream: &mut tokio::net::TcpStream) -> (String, String) {
+        let mut data = Vec::new();
+        loop {
+            let mut chunk = [0; 4096];
+            let read = stream.read(&mut chunk).await.unwrap();
+            assert!(read > 0, "the request ended early");
+            data.extend_from_slice(&chunk[..read]);
+            let text = String::from_utf8_lossy(&data);
+            let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let head = head.to_lowercase();
+            let length = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length: "))
+                .map_or(0, |value| value.parse().unwrap());
+            if body.len() >= length {
+                return (head, body.to_string());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn the_session_survives_a_server_that_echoes_the_requested_version() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (_, body) = read_request(&mut stream).await;
+            let request: serde_json::Value = serde_json::from_str(&body).unwrap();
+            let asked = request["params"]["protocolVersion"].clone();
+            let reply = serde_json::json!({"jsonrpc":"2.0","id":request["id"],"result":{
+                "protocolVersion":asked,"capabilities":{},"serverInfo":{"name":"echo","version":"1"}
+            }})
+            .to_string();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: session-1\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n",
+                reply.len()
+            );
+            stream
+                .write_all(format!("{head}{reply}").as_bytes())
+                .await
+                .unwrap();
+            drop(stream);
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (head, _) = read_request(&mut stream).await;
+            stream
+                .write_all(
+                    b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            (asked, head)
+        });
+        let transport = StreamableHttpClientTransport::with_client(
+            reqwest::Client::default(),
+            StreamableHttpClientTransportConfig::with_uri(url.as_str()),
+        );
+        let _client = within_connect_timeout(handshake_config().serve(transport))
+            .await
+            .unwrap();
+        let (asked, next_request) = server.await.unwrap();
+        assert_eq!(asked, "2025-11-25");
+        assert!(
+            next_request.contains("mcp-session-id: session-1"),
+            "{next_request}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
