@@ -1723,13 +1723,14 @@ async fn a_stop_after_the_engine_died_holding_a_lock_still_releases_the_single_i
 // credentials from the keychain, which on macOS can wait for a prompt nobody answers. The test
 // runtime runs every task on this thread, so the background connection has not begun yet when
 // `stop` is called; an unbiased choice between the stop and the connection would begin it about
-// every other time.
+// every other time. The rounds share one folder: creating the database is nearly all the disk work
+// of a round, and doing it twenty times once took longer than the limit on a slow CI machine.
 #[tokio::test]
 async fn a_stop_right_after_the_start_reads_no_stored_credentials() {
     bounded(async {
+        let root = tempfile::tempdir().unwrap();
         for round in 0..20 {
             let connector = FakeConnector::new(vec![Stored::Nothing]);
-            let root = tempfile::tempdir().unwrap();
             let host = start_unsettled(root.path(), connector.clone(), parts(None))
                 .await
                 .unwrap();
