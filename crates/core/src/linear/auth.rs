@@ -191,12 +191,36 @@ async fn connect_with(manager: AuthorizationManager, url: &str) -> Result<Linear
 
 /// Uses OAuth credentials saved by an earlier `login`; `None` when there are none.
 pub async fn connect_stored(url: &str) -> Result<Option<LinearClient>> {
-    let mut manager = AuthorizationManager::new(url).await?;
-    manager.set_credential_store(KeyringStore::oauth());
-    if !manager.initialize_from_store().await? {
+    match load_saved_login(KeyringStore::oauth(), url).await? {
+        Some(manager) => Ok(Some(connect_with(manager, url).await?)),
+        None => Ok(None),
+    }
+}
+
+/// The login saved in `store`, ready to connect with; `None` when there is none, or when it
+/// belongs to another authorization server, in which case rmcp deletes it.
+///
+/// Fails, and leaves the login alone, while the server's OAuth metadata cannot be found. rmcp
+/// would go on with endpoints it derives from `url`, which name no issuer, and since 3.16 it
+/// deletes a saved login that it cannot match to an issuer. A proxy that answers 403 or a web page
+/// for a while would then log the user out for good. As an error it is only tried again.
+async fn load_saved_login(
+    store: impl CredentialStore + 'static,
+    url: &str,
+) -> Result<Option<AuthorizationManager>> {
+    let saved = store.load().await?;
+    if saved.is_none_or(|credentials| credentials.token_response.is_none()) {
         return Ok(None);
     }
-    Ok(Some(connect_with(manager, url).await?))
+    let mut manager = AuthorizationManager::new(url).await?;
+    manager.set_credential_store(store);
+    let found = manager.resolve_metadata().await?;
+    anyhow::ensure!(
+        found.source.is_discovered(),
+        "could not read Linear's OAuth metadata; the saved login is kept"
+    );
+    manager.set_metadata(found.metadata);
+    Ok(manager.initialize_from_store().await?.then_some(manager))
 }
 
 /// Personal API key fallback; rmcp sends it as `Authorization: Bearer <key>`. Fails before
@@ -466,6 +490,8 @@ fn authorization_state(authorization_url: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use rmcp::transport::auth::InMemoryCredentialStore;
+
     use super::*;
 
     #[test]
@@ -866,6 +892,106 @@ mod tests {
             next_request.contains("mcp-session-id: session-1"),
             "{next_request}"
         );
+    }
+
+    /// Answers every request on the loopback address with the status and body that `answer` gives
+    /// for the server's own address and the path. Returns that address.
+    async fn serve_answers(
+        answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static,
+    ) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let own = base.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let (head, _) = read_request(&mut stream).await;
+                let (status, body) = answer(&own, head.split(' ').nth(1).unwrap());
+                let reply = format!(
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        base
+    }
+
+    /// A store that holds a login made with the authorization server `issuer`.
+    async fn store_with_login(issuer: &str) -> InMemoryCredentialStore {
+        let login = serde_json::json!({
+            "client_id":"client-1","issuer":issuer,
+            "token_response":{"access_token":"test-token-not-real","token_type":"bearer"}
+        });
+        let store = InMemoryCredentialStore::new();
+        store
+            .save(serde_json::from_value(login).unwrap())
+            .await
+            .unwrap();
+        store
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_not_the_metadata_does_not_delete_the_saved_login() {
+        for (status, body) in [
+            (403, "blocked"),
+            (404, "not found"),
+            (200, "<html><body>Sign in to the network</body></html>"),
+        ] {
+            let base = serve_answers(move |_, _| (status, body.to_string())).await;
+            let url = format!("{base}/mcp");
+            let store = store_with_login(&base).await;
+            let error = load_saved_login(store.clone(), &url).await.err();
+            let error = error.expect("the login was not kept for another try");
+            assert!(
+                error.to_string().ends_with("the saved login is kept"),
+                "{status}: {error}"
+            );
+            assert!(store.load().await.unwrap().is_some(), "{status}");
+            // Without a saved login the server is not even asked, so an API key gets its turn.
+            let empty = load_saved_login(InMemoryCredentialStore::new(), &url).await;
+            assert!(empty.unwrap().is_none(), "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_saved_login_is_used_only_with_the_server_that_issued_it() {
+        let base = serve_answers(|base, path| match path {
+            "/.well-known/oauth-protected-resource/mcp" => {
+                let resource = format!("{base}/mcp");
+                let body = serde_json::json!({"resource":resource,"authorization_servers":[base]});
+                (200, body.to_string())
+            }
+            "/.well-known/oauth-authorization-server" => {
+                let body = serde_json::json!({
+                    "issuer":base,"authorization_endpoint":format!("{base}/authorize"),
+                    "token_endpoint":format!("{base}/token"),"response_types_supported":["code"],
+                    "code_challenge_methods_supported":["S256"]
+                });
+                (200, body.to_string())
+            }
+            _ => (401, String::new()),
+        })
+        .await;
+        let url = format!("{base}/mcp");
+
+        let store = store_with_login(&base).await;
+        assert!(
+            load_saved_login(store.clone(), &url)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(store.load().await.unwrap().is_some());
+
+        let store = store_with_login("https://other.example").await;
+        assert!(
+            load_saved_login(store.clone(), &url)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(store.load().await.unwrap().is_none());
     }
 
     #[tokio::test(start_paused = true)]

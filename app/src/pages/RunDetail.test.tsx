@@ -677,8 +677,9 @@ test("independent verification only queues after the exact delivery preview is c
   expect(await dialog.findByText("build-demo-4", { selector: "dd" })).toBeInTheDocument();
   await userEvent.click(confirm);
   expect(commit).toHaveBeenCalledExactlyOnceWith("demo-acceptance-2");
-  expect(await screen.findByText("Verification is queued")).toBeInTheDocument();
+  // Run 10 shows the same words for a moment before its page is left; this link is only on run 13's.
   expect(await screen.findByRole("link", { name: "Development run #10" })).toHaveAttribute("href", "/runs/10");
+  expect(screen.getByText("Verification is queued")).toBeInTheDocument();
   expect(await backend.job(13)).toMatchObject({ mode: "verify", state: "queued", resume_job_id: null });
   expect(screen.queryByRole("button", { name: "Mark done" })).not.toBeInTheDocument();
 });
