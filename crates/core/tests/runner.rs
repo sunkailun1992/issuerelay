@@ -58,8 +58,13 @@ const RESULT_TEXT: &str = "done\n{\"result\":\"in_testing\",\"summary\":\"ok\"}"
 
 /// Waits until `path` has content. Returns false if it is still empty after 10 s.
 async fn wait_for_content(path: &Path) -> bool {
+    wait_for_more_than(path, 0).await
+}
+
+/// Waits until `path` holds more than `len` bytes. Returns false if it does not after 10 s.
+async fn wait_for_more_than(path: &Path, len: u64) -> bool {
     let give_up = Instant::now() + Duration::from_secs(10);
-    while file_len(path) == 0 {
+    while file_len(path) <= len {
         if Instant::now() >= give_up {
             return false;
         }
@@ -926,15 +931,15 @@ async fn a_pid_with_another_start_time_is_left_alone() {
         };
         assert!(!runner::end_leftover(&tag).await, "{tag:?}");
     }
+    // Waits for the next heartbeat, not for a fixed time: a busy CI machine can delay it.
     let before = file_len(&beat);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        wait_for_more_than(&beat, before).await,
+        "the child of an unrelated process must keep running"
+    );
     assert!(
         orphan.is_running(),
         "an unrelated process must keep running"
-    );
-    assert!(
-        file_len(&beat) > before,
-        "the child of an unrelated process must keep running"
     );
     for pid in [u32::MAX - 7, 99_999_999] {
         let gone = ProcessTag {
