@@ -97,7 +97,7 @@ M3 起由维护者发布；外部贡献者的 PR 不改版本号。工作流 `.g
 6. **公开**：在 GitHub 的草稿页点「Publish release」。这是对外动作，只由维护者亲手点，工作流和 AI 都不公开。公开后 `…/releases/latest/download/latest.json` 才指向新版本，已安装的程序在下次检查时看到更新。
 7. **失败或放弃**：先看失败和代码有没有关系。
 
-   - **没有关系**（任务没分到执行器、网络中断、GitHub 接口出错）：只补跑没成功的任务，用 Actions 的「Re-run failed jobs」，或 `gh run rerun <运行编号> --failed`。草稿已经建好、被标成「incomplete: do not publish」也一样：缺的安装包会传进同一份草稿，`verify-release` 重新核对整份草稿，通过后把标题改回来。不要用「Re-run all jobs」：草稿还在，`create-release` 会因为这个标签已有 Release 而失败。
+   - **没有关系**（任务没分到执行器、网络中断、GitHub 接口出错）：只补跑没成功的任务，用 Actions 的「Re-run failed jobs」，或 `gh run rerun <运行编号> --failed`。草稿已经建好、被标成「incomplete: do not publish」也一样：缺的安装包会传进同一份草稿，`verify-release` 重新核对整份草稿，通过后把标题改回来。补跑后如果报 `latest.json` 缺另一个平台的条目（换 `latest.json` 时旧的已经删了、新的没传上去），再单独重跑那个平台的打包任务：`gh run rerun --job <任务编号>`。不要用「Re-run all jobs」：草稿还在，`create-release` 会因为这个标签已有 Release 而失败。
    - **要改代码或配置才能修好，或者不发了**：没公开的草稿可以删掉（Releases 页面删除草稿，再 `git push origin --delete "v$version"` 删远端标签、`git tag -d "v$version"` 删本地标签），修好后重推同一个标签（改动了发布相关的文件的话，先重做第 2 步）。
    - 已经公开的版本号永不重用，修复用下一个版本号。
    - 用接口改草稿（补发布说明、改标题、公开）一定要带上 `tag_name`：不带的话，GitHub 会把草稿的标签名换成 `untagged-…`。`gh release edit` 会自己带上。
