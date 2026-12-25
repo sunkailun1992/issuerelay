@@ -275,6 +275,9 @@ jobs:
       VERSION: ${{ needs.verify.outputs.version }}
       UPDATER: ${{ needs.verify.outputs.updater }}
       BUNDLE_RESULT: ${{ needs.bundle-release.result }}
+      # The title create-release gives the draft, and what follows it while the draft is incomplete.
+      TITLE: IssueRelay ${{ github.ref_name }}
+      INCOMPLETE: "(incomplete: do not publish)"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -336,9 +339,41 @@ jobs:
             echo "::error::release $RELEASE_ID is not a draft any more, so it was not renamed; if it is incomplete, unpublish it by hand"
             exit 1
           fi
+          # Every edit of a draft names its tag: without tag_name GitHub takes the tag off the draft
+          # and calls it "untagged-…".
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
-            -f name="IssueRelay $GITHUB_REF_NAME (incomplete: do not publish)" > /dev/null
+            -f tag_name="$GITHUB_REF_NAME" -f name="$TITLE $INCOMPLETE" > /dev/null
           echo "::error::the draft is incomplete and was renamed; see MAINTAINERS.md, 发布"
+      # Runs only when the checks passed. "Re-run failed jobs" completes a draft an earlier attempt
+      # marked: the missing bundles go into the same draft (bundle.yml uploads by its id), and the
+      # checks above went over all of it again. After the marking step, so that a failure here never
+      # marks a draft that is complete; the job fails and can be re-run.
+      - name: Give a completed draft its title and tag back
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")
+          name=$(jq -r '.name // ""' <<< "$release")
+          # Any other title is one a maintainer gave the draft: it stays.
+          title=$name
+          if [[ "$name" == "$TITLE $INCOMPLETE" ]]; then title=$TITLE; fi
+          if [[ "$title" == "$name" && "$(jq -r .tag_name <<< "$release")" == "$GITHUB_REF_NAME" ]]; then
+            echo "the draft has its title and tag"
+            exit 0
+          fi
+          if [[ "$(jq -r .draft <<< "$release")" != true ]]; then
+            echo "::error::release $RELEASE_ID is not a draft any more, so it was not renamed; it is complete, correct its title and tag by hand"
+            exit 1
+          fi
+          edited=$(gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -f tag_name="$GITHUB_REF_NAME" -f name="$title")
+          if ! jq -e --arg tag "$GITHUB_REF_NAME" --arg title "$title" \
+            '.draft and .tag_name == $tag and .name == $title' <<< "$edited" > /dev/null; then
+            echo "::error::the draft is complete, but GitHub did not give it the title '$title' and the tag $GITHUB_REF_NAME; correct them by hand before publishing"
+            exit 1
+          fi
+          echo "the draft is complete and is '$title' for $GITHUB_REF_NAME again"
 
   verify-dry-run:
     needs: [verify, bundle-dry-run]
