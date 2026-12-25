@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, LoaderCircle, Plus, Trash2 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { ApiKeyForm } from "@/components/ApiKeyForm";
@@ -577,6 +577,12 @@ function SettingsForm({ settings }: { settings: SettingsData }) {
     if (level === "full" && !draft.full_access_acknowledged) setAsking(true);
     else edit("default_permission", level);
   };
+  // Enter picks an item on keydown. Unless the key is taken there, the keypress of the same key
+  // press goes to whatever has the focus by then, which is the Cancel button of the question, and
+  // closes it unread. Radix takes Space itself, but not Enter.
+  const takeEnter = (event: KeyboardEvent) => {
+    if (event.key === "Enter") event.preventDefault();
+  };
   const understood = () => {
     setAsking(false);
     setEdits((current) => ({ ...current, default_permission: "full", full_access_acknowledged: true }));
@@ -659,7 +665,7 @@ function SettingsForm({ settings }: { settings: SettingsData }) {
                 <SelectTrigger id={id("permission")} className="w-full" aria-describedby={id("permission-hint")}>
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent onKeyDown={takeEnter}>
                   <SelectItem value="full">{t("permission.full")}</SelectItem>
                   <SelectItem value="auto">{t("permission.auto")}</SelectItem>
                   <SelectItem value="personal">{t("permission.personal")}</SelectItem>

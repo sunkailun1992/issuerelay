@@ -1128,6 +1128,27 @@ test("understanding full access returns the focus to the permission list as well
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Default permission level" })).toHaveFocus());
 });
 
+test.each([
+  ["Enter", "{Enter}"],
+  ["Space", " "],
+])("choosing full access with %s asks, and the same key press does not answer the question", async (_name, key) => {
+  const backend = await backendWith({ default_permission: "auto", full_access_acknowledged: false });
+  await renderWithProviders(<Settings />, { backend });
+  (await screen.findByRole("combobox", { name: "Default permission level" })).focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByRole("option", { name: "Automatic review" })).toHaveFocus());
+  await userEvent.keyboard("{ArrowUp}");
+  await waitFor(() => expect(screen.getByRole("option", { name: "Full access" })).toHaveFocus());
+  await userEvent.keyboard(key);
+  expect(await screen.findByRole("button", { name: "Cancel" })).toHaveFocus();
+  // The user can go on to the answer with the keyboard alone.
+  await userEvent.tab();
+  expect(screen.getByRole("button", { name: "I understand" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByText("Full access runs without limits")).not.toBeInTheDocument());
+  expect(screen.getByRole("combobox", { name: "Default permission level" })).toHaveTextContent("Full access");
+});
+
 test("full access that was understood before is not asked about again", async () => {
   const backend = await backendWith({ default_permission: "auto", full_access_acknowledged: true });
   const save = vi.spyOn(backend, "saveSettings");
