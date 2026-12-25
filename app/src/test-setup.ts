@@ -80,9 +80,8 @@ afterEach(() => {
 });
 
 // Every test runs with i18next started once: a `t()` key that English lacks fails the test
-// instead of showing the key, and so does one that names a group of texts (`t("nav")`), for which
-// i18next would show a sentence about the key. (Missing in another language only is caught by
-// i18n.test.ts.)
+// instead of showing the key, and so does one that names a group of texts (`t("nav")`), which
+// i18next would show in the same way. (Missing in another language only is caught by i18n.test.ts.)
 await initI18n("en", {
   saveMissing: true,
   missingKeyHandler: (_languages, _namespace, key) => {
