@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { setFixedClock } from "@/lib/clock";
 import { initI18n } from "@/i18n";
 
-// Radix (Select, Switch, ScrollArea, Dialog, RadioGroup) measures elements, captures the pointer
-// and scrolls options into view; jsdom implements none of these.
+// Radix (Select, Switch, ScrollArea, Dialog, RadioGroup) measures elements and scrolls options into
+// view; jsdom implements neither.
 if (!("ResizeObserver" in globalThis)) {
   globalThis.ResizeObserver = class {
     observe() {}
@@ -13,25 +13,7 @@ if (!("ResizeObserver" in globalThis)) {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 }
-Element.prototype.hasPointerCapture = () => false;
-Element.prototype.setPointerCapture = () => {};
-Element.prototype.releasePointerCapture = () => {};
 Element.prototype.scrollIntoView = () => {};
-// The theme follows `prefers-color-scheme`; jsdom has no matchMedia.
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  value: (query: string): MediaQueryList =>
-    ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-    }) as MediaQueryList,
-});
 
 // A React update outside act() means a test looked at a screen that was still changing, or left
 // work running when it ended: React says so on console.error, and the test fails for it (below).
@@ -80,9 +62,9 @@ afterEach(() => {
 });
 
 // Every test runs with i18next started once: a `t()` key that English lacks fails the test
-// instead of showing the key, and so does one that names a group of texts (`t("nav")`), for which
-// i18next would show a sentence about the key. (Missing in another language only is caught by
-// i18n.test.ts.)
+// instead of showing the key, and so does one that names a group of texts (`t("nav")`), which
+// i18next would show in the same way. (A key only another language lacks, and a plural without its
+// text for one, are caught by i18n.test.ts.)
 await initI18n("en", {
   saveMissing: true,
   missingKeyHandler: (_languages, _namespace, key) => {

@@ -14,10 +14,10 @@ aws-lc-rs = { version = "1.18.1", default-features = false, features = ["prebuil
 chrono = { version = "0.4.45", features = ["serde"] }
 dirs = "7.0.0"
 keyring = "4.2.0"
-process-wrap = { version = "10.0.1", features = ["tokio1"] }
+process-wrap = { version = "11.1.0", features = ["tokio1"] }
 reqwest = "0.13"
 rmcp = { version = "3.5", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "auth", "reqwest"] }
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.152"
 sys-locale = "0.3.2"
@@ -37,13 +37,10 @@ which = "8.0.6"
 libc = "0.2.190"
 
 [target.'cfg(windows)'.dependencies]
-# Only for the type of process-wrap's `CreationFlags` (`runner::creation_flags`): it must be the
-# `windows` version process-wrap itself uses, or the flags are not of its type.
-windows = { version = "0.62", features = ["Win32_System_Threading"] }
 # The named pipe's security descriptor and the check of which user serves the pipe
-# (`ipc::pipe_security`), and the `WM_SETTINGCHANGE` broadcast after the user PATH changes
-# (`cli_path`).
-windows-sys = { version = "0.61", features = [
+# (`ipc::pipe_security`), the `WM_SETTINGCHANGE` broadcast after the user PATH changes
+# (`cli_path`), and the flags executors are created with (`runner::creation_flags`).
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",

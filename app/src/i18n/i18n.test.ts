@@ -41,6 +41,16 @@ describe("translation files", () => {
     }
   });
 
+  // Without the text for one, i18next shows the one for several and reports nothing ("1 runs"), so
+  // no other test would notice.
+  test("English has a text for one and for several of everything it counts", () => {
+    const all = keys(en);
+    const counted = new Set(all.flatMap((key) => /^(.+)_(?:one|other)$/.exec(key)?.[1] ?? []));
+    expect(counted.size).toBeGreaterThan(0);
+    const both = [...counted].flatMap((key) => [`${key}_one`, `${key}_other`]);
+    expect(both.filter((key) => !all.includes(key))).toEqual([]);
+  });
+
   test.each(others)("%s has exactly the English keys", (_lang, table) => {
     expect(keys(table).sort()).toEqual(keys(en).sort());
   });
