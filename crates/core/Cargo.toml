@@ -37,12 +37,9 @@ which = "8.0.6"
 libc = "0.2.190"
 
 [target.'cfg(windows)'.dependencies]
-# Only for the type of process-wrap's `CreationFlags` (`runner::creation_flags`): it must be the
-# `windows` version process-wrap itself uses, or the flags are not of its type.
-windows = { version = "0.101", features = ["Win32_System_Threading"] }
 # The named pipe's security descriptor and the check of which user serves the pipe
-# (`ipc::pipe_security`), and the `WM_SETTINGCHANGE` broadcast after the user PATH changes
-# (`cli_path`).
+# (`ipc::pipe_security`), the `WM_SETTINGCHANGE` broadcast after the user PATH changes
+# (`cli_path`), and the flags executors are created with (`runner::creation_flags`).
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",

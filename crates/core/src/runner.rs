@@ -525,7 +525,7 @@ pub async fn end_leftovers(tags: &[ProcessTag]) -> Vec<bool> {
 /// failure. process-wrap keeps these flags when the Job Object adds `CREATE_SUSPENDED`.
 #[cfg(windows)]
 pub(crate) fn creation_flags() -> process_wrap::tokio::CreationFlags {
-    use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+    use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
     process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
 }
 
@@ -691,11 +691,11 @@ pub async fn run_with_output(
     let mut last_output = started;
     let mut pipes_open = true;
     let mut exit = {
-        // Wait on the executor process itself, not through the process-wrap wrapper. On Windows
-        // the wrapper's wait() watches the job's completion port and may return on the first
-        // message instead of reliably waiting for the whole job, so what it does while a
-        // background process lives is unpredictable. The native child's exit is the signal we
-        // want; killing and reaping the rest of the tree still goes through the wrapper below.
+        // Wait on the executor process itself, not through the process-wrap wrapper: on Windows
+        // the wrapper's wait() also waits for every other process in the Job Object, so a
+        // background process would keep a finished run open. The native child's exit is the
+        // signal we want; killing and reaping the rest of the tree still goes through the wrapper
+        // below.
         // SAFETY: we only call wait() on the native child, so no invariant of a wrapper in the
         // chain is bypassed; the guard still kills and reaps through the wrapper.
         let Some(leader) = (unsafe { guard.child.try_inner_child_mut() }) else {
@@ -1320,7 +1320,7 @@ mod tests {
     #[test]
     fn executors_start_without_a_console_window_and_out_of_reach_of_ctrl_c() {
         // CREATE_NO_WINDOW (0x0800_0000) | CREATE_NEW_PROCESS_GROUP (0x0000_0200).
-        assert_eq!(creation_flags().0.0, 0x0800_0200);
+        assert_eq!(creation_flags().0, 0x0800_0200);
     }
 
     #[test]

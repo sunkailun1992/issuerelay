@@ -2232,7 +2232,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "which",
- "windows 0.101.0",
  "windows-sys 0.101.0",
  "winreg",
 ]
