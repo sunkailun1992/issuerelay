@@ -416,7 +416,10 @@ fn preview_fingerprint(preview: &Value) -> String {
     {
         plan.remove("checked_at");
     }
-    format!("{:x}", Sha256::digest(stable.to_string()))
+    Sha256::digest(stable.to_string())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn limit_preview_context(preview: &mut Value) {
@@ -1398,4 +1401,22 @@ pub async fn serve(endpoint: IpcEndpoint) -> anyhow::Result<()> {
     let service = ControlServer::new(endpoint).serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_preview_fingerprint_is_a_plain_sha_256_that_leaves_out_the_read_time() {
+        let preview = json!({
+            "issue": "DEMO-1",
+            "plan_progress": {"done": 2, "checked_at": "2026-12-25T00:00:00Z"},
+        });
+        // The SHA-256 of {"issue":"DEMO-1","plan_progress":{"done":2}}, taken with another tool.
+        assert_eq!(
+            preview_fingerprint(&preview),
+            "9841f0e7fe6d6f3c0db73772cf293195b28d9ee11b48dae5dd18ce0804cb9cb7"
+        );
+    }
 }
