@@ -90,7 +90,7 @@ export function onMainProblems(commit, ref, cwd = root) {
  * .app.tar.gz`); a dry run keeps the bundler's own name, `IssueRelay.app.tar.gz`. The payload is in
  * every release: without the update key tauri-action tars the .app itself and uploads that, with
  * no .sig (it is not an update payload then); a dry run's artifacts have it only with the key.
- * Names as tauri-action v1.0.0 (its upload and build code) and the Tauri bundler write them: change
+ * Names as tauri-action v1.0.1 (its upload and build code) and the Tauri bundler write them: change
  * them together with those versions.
  */
 export function expectedAssets(version, updater, mode) {
@@ -115,7 +115,7 @@ export function assetProblems(names, version, updater, mode) {
 }
 
 /**
- * The platform keys tauri-action v1.0.0 writes into latest.json for a universal macOS build and
+ * The platform keys tauri-action v1.0.1 writes into latest.json for a universal macOS build and
  * the Windows installers (with `updaterJsonPreferNsis`), and the payload each must point at.
  */
 export const PLATFORM_KEYS = {
